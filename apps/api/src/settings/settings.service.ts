@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
   /** true = an active subscription replaces the entry fee */
   subscriptionCoversEntry: true,
   fxSpreadPct: 4,
-  maxLiveRooms: 5,
+  maxLiveRooms: 50,
   checkinMinutes: 5,
   lobbyMinutes: 5,
   disputeMinutes: 30,
