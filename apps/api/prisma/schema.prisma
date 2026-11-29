@@ -1,0 +1,241 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PLAYER
+  ADMIN
+}
+
+enum GamePlatform {
+  steam
+  epic
+  psn
+  xbox
+}
+
+enum SubscriptionStatus {
+  NONE
+  ACTIVE
+  EXPIRED
+}
+
+enum TransactionType {
+  DEPOSIT
+  ENTRY_FEE
+  PRIZE_PAYOUT
+  WITHDRAWAL
+  REFUND
+  SUBSCRIPTION
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum Gateway {
+  INTERNAL
+  MERCADOPAGO
+  PAYPAL
+  STRIPE
+  SIMULATED
+}
+
+enum GameMode {
+  SOLO
+  DUO
+  SQUAD
+}
+
+enum Perspective {
+  FPP
+  TPP
+}
+
+enum TournamentStatus {
+  OPEN
+  CHECKIN
+  READY
+  LIVE
+  DISPUTE_WINDOW
+  COMPLETED
+  CANCELED
+}
+
+enum EntryType {
+  PAID
+  FREE
+  SUBSCRIPTION
+}
+
+enum ParticipantStatus {
+  QUEUED
+  CHECKED_IN
+  WAITLIST
+  REMOVED
+  NO_SHOW
+  PLAYED
+  REFUNDED
+}
+
+model User {
+  id                 String             @id @default(uuid()) @db.Uuid
+  fullName           String             @map("full_name")
+  email              String             @unique
+  passwordHash       String             @map("password_hash")
+  dob                DateTime           @db.Date
+  countryCode        String             @map("country_code") @db.VarChar(2)
+  preferredCurrency  String             @default("USD") @map("preferred_currency") @db.VarChar(3)
+  nickname           String
+  accountId          String?            @unique @map("account_id")
+  platform           GamePlatform
+  freeGamesLeft      Int                @default(3) @map("free_games_left")
+  subscriptionStatus SubscriptionStatus @default(NONE) @map("subscription_status")
+  subscriptionUntil  DateTime?          @map("subscription_until")
+  isVerified         Boolean            @default(false) @map("is_verified")
+  role               Role               @default(PLAYER)
+  pixKey             String?            @map("pix_key")
+  payoutEmail        String?            @map("payout_email")
+  isBlocked          Boolean            @default(false) @map("is_blocked")
+  createdAt          DateTime           @default(now()) @map("created_at")
+
+  wallet       Wallet?
+  participants TournamentParticipant[]
+
+  @@map("users")
+}
+
+model Wallet {
+  id               String        @id @default(uuid()) @db.Uuid
+  userId           String        @unique @map("user_id") @db.Uuid
+  balanceUsd       Decimal       @default(0) @map("balance_usd") @db.Decimal(12, 2)
+  lockedBalanceUsd Decimal       @default(0) @map("locked_balance_usd") @db.Decimal(12, 2)
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+  user             User          @relation(fields: [userId], references: [id])
+  transactions     Transaction[]
+
+  @@map("wallets")
+}
+
+/// Immutable ledger: rows are never deleted, only PENDING rows change status.
+model Transaction {
+  id            String            @id @default(uuid()) @db.Uuid
+  walletId      String            @map("wallet_id") @db.Uuid
+  type          TransactionType
+  amountUsd     Decimal           @map("amount_usd") @db.Decimal(12, 2)
+  localAmount   Decimal?          @map("local_amount") @db.Decimal(14, 2)
+  localCurrency String?           @map("local_currency") @db.VarChar(3)
+  gateway       Gateway           @default(INTERNAL)
+  gatewayTxId   String?           @map("gateway_tx_id")
+  status        TransactionStatus @default(PENDING)
+  tournamentId  String?           @map("tournament_id") @db.Uuid
+  meta          Json?
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  wallet        Wallet            @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, createdAt])
+  @@index([gateway, gatewayTxId])
+  @@map("transactions")
+}
+
+/// A permanent queue configured by the admin. Rooms (tournaments) are opened from it automatically.
+model QueueTemplate {
+  id             String        @id @default(uuid()) @db.Uuid
+  title          String
+  mode           GameMode
+  perspective    Perspective
+  mapName        String        @map("map_name")
+  entryFeeUsd    Decimal       @map("entry_fee_usd") @db.Decimal(10, 2)
+  rakePercentage Decimal       @map("rake_percentage") @db.Decimal(5, 2)
+  maxPlayers     Int           @default(100) @map("max_players")
+  minPlayers     Int           @default(60) @map("min_players")
+  /// [{ "from": 1, "to": 1, "percent": 30 }, ...] percent of the prize pool for EACH placement in the range
+  prizeTable     Json          @map("prize_table")
+  /// Optional fixed start interval in minutes (0 = start only when full)
+  startEveryMin  Int           @default(0) @map("start_every_min")
+  isActive       Boolean       @default(true) @map("is_active")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  tournaments    Tournament[]
+
+  @@map("queue_templates")
+}
+
+model Tournament {
+  id              String           @id @default(uuid()) @db.Uuid
+  templateId      String?          @map("template_id") @db.Uuid
+  title           String
+  mode            GameMode
+  perspective     Perspective
+  mapName         String           @map("map_name")
+  entryFeeUsd     Decimal          @map("entry_fee_usd") @db.Decimal(10, 2)
+  rakePercentage  Decimal          @map("rake_percentage") @db.Decimal(5, 2)
+  prizePoolUsd    Decimal          @default(0) @map("prize_pool_usd") @db.Decimal(12, 2)
+  rakeUsd         Decimal          @default(0) @map("rake_usd") @db.Decimal(12, 2)
+  prizeTable      Json             @map("prize_table")
+  maxPlayers      Int              @map("max_players")
+  minPlayers      Int              @map("min_players")
+  kraftonRoomId   String?          @map("krafton_room_id")
+  roomName        String?          @map("room_name")
+  roomPassword    String?          @map("room_password")
+  matchId         String?          @map("match_id")
+  streamUrl       String?          @map("stream_url")
+  status          TournamentStatus @default(OPEN)
+  startsAt        DateTime?        @map("starts_at")
+  checkinEndsAt   DateTime?        @map("checkin_ends_at")
+  liveAt          DateTime?        @map("live_at")
+  lobbyEndsAt     DateTime?        @map("lobby_ends_at")
+  disputeEndsAt   DateTime?        @map("dispute_ends_at")
+  completedAt     DateTime?        @map("completed_at")
+  cancelReason    String?          @map("cancel_reason")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  template        QueueTemplate?   @relation(fields: [templateId], references: [id])
+  participants    TournamentParticipant[]
+
+  @@index([status])
+  @@index([templateId, status])
+  @@map("tournaments")
+}
+
+model TournamentParticipant {
+  id           String            @id @default(uuid()) @db.Uuid
+  tournamentId String            @map("tournament_id") @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  entryType    EntryType         @map("entry_type")
+  paidUsd      Decimal           @default(0) @map("paid_usd") @db.Decimal(10, 2)
+  status       ParticipantStatus @default(QUEUED)
+  checkedIn    Boolean           @default(false) @map("checked_in")
+  finalRank    Int?              @map("final_rank")
+  kills        Int?
+  prizeWonUsd  Decimal           @default(0) @map("prize_won_usd") @db.Decimal(10, 2)
+  joinedAt     DateTime          @default(now()) @map("joined_at")
+  tournament   Tournament        @relation(fields: [tournamentId], references: [id])
+  user         User              @relation(fields: [userId], references: [id])
+
+  @@unique([tournamentId, userId])
+  @@index([userId])
+  @@map("tournament_participants")
+}
+
+model FxRate {
+  currency  String   @id @db.VarChar(3)
+  rate      Decimal  @db.Decimal(18, 6)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("fx_rates")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
