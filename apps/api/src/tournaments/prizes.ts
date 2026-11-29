@@ -37,7 +37,9 @@ export function percentForRank(table: PrizeRow[], rank: number): number {
 
 /**
  * Splits the prize pool by placement. Players with the same placement (duo / squad teams)
- * share that placement's prize equally. Cents left over from rounding stay with the platform.
+ * share that placement's prize equally. Cents lost to rounding go to the best placement, so a
+ * table that adds up to 100% pays out the whole pool. Money of placements nobody took is not paid
+ * (the caller books it as rake).
  */
 export function computePrizes(table: PrizeRow[], placements: Placement[], poolCents: number): Map<string, number> {
   const result = new Map<string, number>();
@@ -47,12 +49,21 @@ export function computePrizes(table: PrizeRow[], placements: Placement[], poolCe
     byRank.get(p.rank)!.push(p.participantId);
     result.set(p.participantId, 0);
   }
-  for (const [rank, ids] of byRank) {
+  let basisPoints = 0;
+  let paid = 0;
+  let best: string | null = null;
+  for (const [rank, ids] of [...byRank].sort((a, b) => a[0] - b[0])) {
     const pct = percentForRank(table, rank);
     if (pct <= 0) continue;
-    const rankCents = Math.floor((poolCents * Math.round(pct * 100)) / 10000);
+    const bp = Math.round(pct * 100);
+    basisPoints += bp;
+    const rankCents = Math.floor((poolCents * bp) / 10000);
     const each = Math.floor(rankCents / ids.length);
     for (const id of ids) result.set(id, each);
+    paid += each * ids.length;
+    best ??= ids[0];
   }
+  const leftover = Math.floor((poolCents * basisPoints) / 10000) - paid;
+  if (best && leftover > 0) result.set(best, result.get(best)! + leftover);
   return result;
 }

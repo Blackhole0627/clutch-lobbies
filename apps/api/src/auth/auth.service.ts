@@ -39,6 +39,8 @@ export function publicUser(user: User) {
     role: user.role,
     pixKey: user.pixKey,
     payoutEmail: user.payoutEmail,
+    stripeConnected: Boolean(user.stripeAccountId),
+    stripePayoutsReady: user.stripePayoutsReady,
     createdAt: user.createdAt,
   };
 }

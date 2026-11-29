@@ -20,6 +20,7 @@ import { PubgService } from '../pubg/pubg.service';
 import { SettingsService } from '../settings/settings.service';
 import { WalletService } from '../wallet/wallet.service';
 import { publicUser } from '../auth/auth.service';
+import { parsePixKey } from '../payments/pix-key';
 
 class UpdateProfileDto {
   @IsOptional()
@@ -66,7 +67,16 @@ export class UsersController {
 
   @Patch()
   async update(@CurrentUser() auth: AuthUser, @Body() dto: UpdateProfileDto) {
-    const user = await this.prisma.user.update({ where: { id: auth.id }, data: dto });
+    const data = { ...dto };
+    if (dto.pixKey !== undefined) {
+      if (dto.pixKey.trim() === '') data.pixKey = undefined;
+      else {
+        const key = parsePixKey(dto.pixKey);
+        if (!key) throw new BadRequestException('Chave PIX inválida. Use e-mail, CPF, CNPJ, chave aleatória ou celular com +55');
+        data.pixKey = key.value;
+      }
+    }
+    const user = await this.prisma.user.update({ where: { id: auth.id }, data: { ...data, ...(dto.pixKey?.trim() === '' ? { pixKey: null } : {}) } });
     return publicUser(user);
   }
 

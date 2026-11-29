@@ -66,6 +66,8 @@ export interface User {
   role: "PLAYER" | "ADMIN";
   pixKey: string | null;
   payoutEmail: string | null;
+  stripeConnected: boolean;
+  stripePayoutsReady: boolean;
   wallet?: { balanceUsd: string; lockedBalanceUsd: string };
 }
 

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, createPrivateKey, sign, timingSafeEqual } from 'crypto';
+import { PixKey } from './pix-key';
 import { env } from '../common/env';
 
 const MP_API = 'https://api.mercadopago.com';
@@ -17,14 +18,16 @@ export interface PixCharge {
 @Injectable()
 export class MercadoPagoClient {
   private async request(method: string, path: string, body?: unknown, idempotencyKey?: string) {
+    const payload = body ? JSON.stringify(body) : undefined;
     const res = await fetch(`${MP_API}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${env.mpAccessToken}`,
         'Content-Type': 'application/json',
         ...(idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {}),
+        ...(payload && path.startsWith('/v1/payouts') && method === 'POST' ? this.payoutSignature(payload) : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: payload,
     });
     const data: any = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`Mercado Pago HTTP ${res.status}: ${data?.message ?? 'erro'}`);
@@ -71,6 +74,46 @@ export class MercadoPagoClient {
       externalReference: data.external_reference,
       amount: Number(data.transaction_amount),
     };
+  }
+
+  /** Headers for Mercado Pago Payouts: test token, or the Ed25519 body signature required in production. */
+  private payoutSignature(payload: string): Record<string, string> {
+    if (env.mpPayoutTest) return { 'X-test-token': 'true' };
+    if (!env.mpPayoutPrivateKey) return {};
+    const signature = sign(null, Buffer.from(payload), createPrivateKey(env.mpPayoutPrivateKey)).toString('base64');
+    return { 'X-enforce-signature': 'true', 'X-signature': signature };
+  }
+
+  /** Sends a PIX transfer from the platform Mercado Pago balance (Payouts API). */
+  async createPixPayout(params: { amountBrl: number; key: PixKey; reference: string }): Promise<{ payoutId: string; transactionId: string | null; status: string }> {
+    const ref = params.reference.replace(/-/g, '').slice(0, 50);
+    const data = await this.request(
+      'POST',
+      '/v1/payouts',
+      {
+        external_reference: ref,
+        description: 'Saque Clutch Lobbies',
+        config: { notification_url: `${env.publicApiUrl}/payments/mercadopago/payout-webhook` },
+        transactions: [
+          {
+            type: 'pix',
+            description: 'Saque Clutch Lobbies',
+            external_reference: ref,
+            pix: { type: params.key.type, chave: params.key.value },
+            amount: { currency: 'BRL', value: params.amountBrl },
+          },
+        ],
+      },
+      params.reference,
+    );
+    return { payoutId: String(data.id), transactionId: data.transactions?.[0]?.id ? String(data.transactions[0].id) : null, status: String(data.status ?? 'created') };
+  }
+
+  /** Current status of the PIX transfer: created, approved, success, transaction_in_process, rejected, error, canceled, refunded. */
+  async pixPayoutStatus(payoutId: string): Promise<{ status: string; detail: string | null }> {
+    const data = await this.request('GET', `/v1/payouts/${encodeURIComponent(payoutId)}/transactions?limit=1&offset=0`);
+    const tx = data.transactions?.[0];
+    return { status: String(tx?.status ?? 'created'), detail: tx?.status_detail ?? null };
   }
 
   /**

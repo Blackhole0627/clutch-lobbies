@@ -277,6 +277,13 @@ export class AdminController {
     return this.withdrawals.approve(id, reference?.trim() ?? '');
   }
 
+  /** Approves a withdrawal under review and lets the provider pay it automatically. */
+  @Post('withdrawals/:id/pay')
+  @HttpCode(200)
+  payNow(@Param('id', ParseUUIDPipe) id: string) {
+    return this.withdrawals.payNow(id);
+  }
+
   @Post('withdrawals/:id/reject')
   @HttpCode(200)
   reject(@Param('id', ParseUUIDPipe) id: string, @Body('reason') reason?: string) {

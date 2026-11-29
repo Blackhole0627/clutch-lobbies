@@ -32,6 +32,7 @@ type Tx = Prisma.TransactionClient;
 const ACTIVE_PARTICIPANT = [ParticipantStatus.QUEUED, ParticipantStatus.CHECKED_IN, ParticipantStatus.WAITLIST];
 const ACTIVE_ROOM = [TournamentStatus.OPEN, TournamentStatus.CHECKIN, TournamentStatus.READY, TournamentStatus.LIVE];
 const TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 };
+const BROADCAST_INTERVAL_MS = 1000;
 
 /** Side effects collected inside a DB transaction and executed only after it commits. */
 class AfterCommit {
@@ -162,11 +163,32 @@ export class TournamentsService {
     }
   }
 
+  /**
+   * Room changes are batched: at most one lobby message per second with every room that changed,
+   * instead of one message to every connected player on each join (which does not scale to thousands of players).
+   */
   async broadcast(roomId: string) {
-    const summary = await this.roomSummary(roomId).catch(() => null);
-    if (!summary) return;
-    this.realtime.toLobby('tournament:update', summary);
-    this.realtime.toTournament(roomId, 'tournament:update', summary);
+    this.dirtyRooms.add(roomId);
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      this.flushBroadcasts().catch((e) => this.logger.error(`Broadcast failed: ${e.message}`));
+    }, BROADCAST_INTERVAL_MS);
+  }
+
+  private dirtyRooms = new Set<string>();
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private async flushBroadcasts() {
+    const ids = [...this.dirtyRooms];
+    this.dirtyRooms.clear();
+    const summaries = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const chunk = await Promise.all(ids.slice(i, i + 10).map((id) => this.roomSummary(id).catch(() => null)));
+      summaries.push(...chunk.filter((s): s is NonNullable<typeof s> => s !== null));
+    }
+    for (const s of summaries) this.realtime.toTournament(s.id, 'tournament:update', s);
+    if (summaries.length) this.realtime.toLobby('lobby:update', summaries);
   }
 
   // ---------------------------------------------------------------- player actions

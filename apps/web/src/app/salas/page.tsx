@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageTitle, RoomCard } from "@/components/ui";
 import { api, Room } from "@/lib/api";
-import { getSocket } from "@/lib/socket";
+import { subscribeLobby } from "@/lib/socket";
 
 interface Counters {
   filling: number;
@@ -24,22 +24,23 @@ export default function RoomsPage() {
     api<Room[]>("/tournaments/recent").then(setRecent).catch(() => undefined);
   }, []);
 
+  const roomsRef = useRef<Room[]>([]);
+  roomsRef.current = rooms;
+
   useEffect(() => {
     load();
-    const s = getSocket();
-    let t: ReturnType<typeof setTimeout> | null = null;
-    const onUpdate = () => {
-      if (t) return;
-      t = setTimeout(() => {
-        t = null;
-        load();
-      }, 800);
-    };
-    s.on("tournament:update", onUpdate);
-    return () => {
-      s.off("tournament:update", onUpdate);
-      if (t) clearTimeout(t);
-    };
+    return subscribeLobby((changed) => {
+      let reload = false;
+      setRooms(
+        roomsRef.current.map((r) => {
+          const c = changed.find((x) => x.id === r.id);
+          if (c && c.status !== r.status) reload = true;
+          return c ? { ...r, ...c } : r;
+        }),
+      );
+      if (changed.some((c) => !roomsRef.current.some((r) => r.id === c.id))) reload = true;
+      return reload;
+    }, load);
   }, [load]);
 
   const live = rooms.filter((r) => r.status === "LIVE");

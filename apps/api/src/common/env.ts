@@ -40,6 +40,46 @@ export const env = {
   get mpWebhookSecret(): string {
     return process.env.MP_WEBHOOK_SECRET ?? '';
   },
+  /**
+   * Test payments (fake PIX/card/PayPal deposits and instant fake withdrawals) for methods without credentials.
+   * On by default in development, off in production unless PAYMENTS_SIMULATION=true (preview servers only).
+   */
+  get paymentsSimulation(): boolean {
+    const flag = process.env.PAYMENTS_SIMULATION;
+    if (flag !== undefined && flag !== '') return flag === 'true';
+    return process.env.NODE_ENV !== 'production';
+  },
+  /** Ed25519 private key (PEM) used to sign Mercado Pago Payouts requests in production. */
+  get mpPayoutPrivateKey(): string {
+    return (process.env.MP_PAYOUT_PRIVATE_KEY ?? '').replace(/\\n/g, '\n');
+  },
+  /** true = Mercado Pago Payouts test environment (X-test-token). */
+  get mpPayoutTest(): boolean {
+    return process.env.MP_PAYOUT_TEST === 'true';
+  },
+  get stripeSecretKey(): string {
+    return process.env.STRIPE_SECRET_KEY ?? '';
+  },
+  get stripeWebhookSecret(): string {
+    return process.env.STRIPE_WEBHOOK_SECRET ?? '';
+  },
+  /** Country of the Stripe platform account; recipients in other countries use the cross-border recipient agreement. */
+  get stripePlatformCountry(): string {
+    return (process.env.STRIPE_PLATFORM_COUNTRY ?? 'US').toUpperCase();
+  },
+  get paypalClientId(): string {
+    return process.env.PAYPAL_CLIENT_ID ?? '';
+  },
+  get paypalClientSecret(): string {
+    return process.env.PAYPAL_CLIENT_SECRET ?? '';
+  },
+  get paypalApi(): string {
+    return process.env.PAYPAL_MODE === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+  },
+  /** Public site address used in payment return links (first WEB_ORIGIN entry). */
+  get webUrl(): string {
+    return this.webOrigin[0];
+  },
   get publicApiUrl(): string {
     return process.env.PUBLIC_API_URL ?? `http://localhost:${this.port}`;
   },

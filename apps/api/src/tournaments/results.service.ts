@@ -154,14 +154,18 @@ export class ResultsService {
       const poolCents = present
         .filter((p) => p.entryType === EntryType.PAID)
         .reduce((sum, p) => sum + toCents(p.paidUsd), 0);
-      const rakeCents = percentOf(poolCents, Number(room.rakePercentage));
-      const prizePoolCents = poolCents - rakeCents;
+      let rakeCents = percentOf(poolCents, Number(room.rakePercentage));
+      let prizePoolCents = poolCents - rakeCents;
       const table = validatePrizeTable(room.prizeTable);
       const prizes = computePrizes(
         table,
         present.map((p) => ({ participantId: p.id, rank: byAccount.get(p.user.accountId!)!.winPlace })),
         prizePoolCents,
       );
+      // placements nobody took (or a table under 100%): the unpaid part is booked as rake
+      const distributed = [...prizes.values()].reduce((a, b) => a + b, 0);
+      rakeCents += prizePoolCents - distributed;
+      prizePoolCents = distributed;
       for (const p of present) {
         const stats = byAccount.get(p.user.accountId!)!;
         await tx.tournamentParticipant.update({

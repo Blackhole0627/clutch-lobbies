@@ -48,6 +48,26 @@ describe('prize table', () => {
     expect(total).toBeLessThanOrEqual(9999);
   });
 
+  it('gives rounding cents to the best placement so a 100% table pays the whole pool', () => {
+    const full = validatePrizeTable([
+      { from: 1, to: 1, percent: 25 },
+      { from: 2, to: 2, percent: 15 },
+      { from: 3, to: 3, percent: 10 },
+      { from: 4, to: 10, percent: 5 },
+      { from: 11, to: 20, percent: 1.5 },
+    ]);
+    const placements = Array.from({ length: 90 }, (_, i) => ({ participantId: `p${i}`, rank: i + 1 }));
+    const prizes = computePrizes(full, placements, 15300);
+    expect([...prizes.values()].reduce((a, b) => a + b, 0)).toBe(15300);
+    expect(prizes.get('p0')).toBe(3825 + 5);
+    expect(prizes.get('p10')).toBe(229);
+  });
+
+  it('does not pay placements nobody took', () => {
+    const prizes = computePrizes(table, [{ participantId: 'a', rank: 1 }], 10000);
+    expect([...prizes.values()].reduce((a, b) => a + b, 0)).toBe(4000);
+  });
+
   it('rejects tables above 100%', () => {
     expect(() => validatePrizeTable([{ from: 1, to: 2, percent: 60 }])).toThrow();
   });

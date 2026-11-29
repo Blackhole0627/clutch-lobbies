@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MODE_LABEL, Money, ProgressBar, StatusBadge } from "@/components/ui";
 import { api, Queue } from "@/lib/api";
-import { getSocket } from "@/lib/socket";
+import { subscribeLobby } from "@/lib/socket";
 import { useAuth, useToast } from "@/lib/providers";
 
 interface Mine {
@@ -30,13 +30,26 @@ export default function Dashboard() {
     if (user) api<Mine[]>("/tournaments/mine").then(setMine).catch(() => undefined);
   }, [user]);
 
+  const queuesRef = useRef<Queue[]>([]);
+  const mineRef = useRef<Mine[]>([]);
+  queuesRef.current = queues;
+  mineRef.current = mine;
+
   useEffect(() => {
     load();
-    const s = getSocket();
-    s.on("tournament:update", load);
-    return () => {
-      s.off("tournament:update", load);
-    };
+    return subscribeLobby((rooms) => {
+      let reload = false;
+      setQueues(
+        queuesRef.current.map((q) => {
+          const current = q.openRoom ? rooms.find((r) => r.id === q.openRoom!.id) : undefined;
+          if (current && current.status !== "OPEN") reload = true;
+          const open = rooms.find((r) => r.templateId === q.id && r.status === "OPEN");
+          return open ? { ...q, openRoom: { ...q.openRoom, ...open } } : current ? { ...q, openRoom: { ...q.openRoom!, ...current } } : q;
+        }),
+      );
+      if (rooms.some((r) => mineRef.current.some((m) => m.tournamentId === r.id && m.roomStatus !== r.status))) reload = true;
+      return reload;
+    }, load);
   }, [load]);
 
   async function join(q: Queue) {

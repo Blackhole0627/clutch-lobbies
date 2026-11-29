@@ -103,6 +103,8 @@ model User {
   role               Role               @default(PLAYER)
   pixKey             String?            @map("pix_key")
   payoutEmail        String?            @map("payout_email")
+  stripeAccountId    String?            @unique @map("stripe_account_id")
+  stripePayoutsReady Boolean            @default(false) @map("stripe_payouts_ready")
   isBlocked          Boolean            @default(false) @map("is_blocked")
   createdAt          DateTime           @default(now()) @map("created_at")
 

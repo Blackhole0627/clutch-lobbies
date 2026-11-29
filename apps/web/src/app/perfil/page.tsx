@@ -1,14 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ErrorText, PageTitle } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth, useCurrency, useToast } from "@/lib/providers";
 
 const PLATFORM_LABEL = { steam: "Steam", epic: "Epic Games", psn: "PlayStation", xbox: "Xbox" };
 
-export default function ProfilePage() {
+function ProfileContent() {
   const { user, loading, refresh } = useAuth();
   const { currencies } = useCurrency();
   const toast = useToast();
@@ -20,6 +20,46 @@ export default function ProfilePage() {
   const [currency, setCurrency] = useState("USD");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bankPayouts, setBankPayouts] = useState(false);
+  const params = useSearchParams();
+  const checkedStripe = useRef(false);
+
+  useEffect(() => {
+    api<{ withdraw: { method: string }[] }>("/payments/config")
+      .then((c) => setBankPayouts(c.withdraw.some((m) => m.method === "STRIPE")))
+      .catch(() => undefined);
+  }, []);
+
+  // back from the Stripe onboarding
+  useEffect(() => {
+    if (!user || checkedStripe.current || !params.get("stripe")) return;
+    checkedStripe.current = true;
+    api<{ ready: boolean }>("/payments/stripe/status")
+      .then(async (st) => {
+        toast(st.ready ? { title: "Conta bancária conectada!", tone: "ok" } : { title: "Cadastro na Stripe incompleto", body: "Termine o cadastro para liberar o saque.", tone: "warn" });
+        await refresh();
+      })
+      .catch(() => undefined)
+      .finally(() => router.replace("/perfil"));
+  }, [user, params, router, refresh, toast]);
+
+  async function connectBank() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ url: string | null; simulated: boolean }>("/payments/stripe/connect", { method: "POST" });
+      if (r.url) {
+        window.location.href = r.url;
+        return;
+      }
+      toast({ title: "Conta bancária conectada", body: "Ambiente de testes: conexão simulada.", tone: "ok" });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!loading && !user) router.push("/entrar?next=/perfil");
@@ -52,7 +92,7 @@ export default function ProfilePage() {
     try {
       await api("/users/me", {
         method: "PATCH",
-        body: { pixKey: pixKey || undefined, payoutEmail: payoutEmail || undefined, preferredCurrency: currency },
+        body: { pixKey, payoutEmail: payoutEmail || undefined, preferredCurrency: currency },
       });
       toast({ title: "Perfil salvo", tone: "ok" });
       await refresh();
@@ -110,10 +150,11 @@ export default function ProfilePage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label">Chave PIX (Brasil)</label>
-              <input className="input" value={pixKey} onChange={(e) => setPixKey(e.target.value)} placeholder="CPF, e-mail, telefone ou aleatória" />
+              <input className="input" value={pixKey} onChange={(e) => setPixKey(e.target.value)} placeholder="CPF, CNPJ, e-mail, +55 celular ou aleatória" />
+              <p className="mt-1 text-xs text-muted">Celular sempre com +55 na frente.</p>
             </div>
             <div>
-              <label className="label">E-mail PayPal (outros países)</label>
+              <label className="label">E-mail PayPal</label>
               <input className="input" type="email" value={payoutEmail} onChange={(e) => setPayoutEmail(e.target.value)} />
             </div>
             <div>
@@ -129,7 +170,38 @@ export default function ProfilePage() {
             Salvar
           </button>
         </div>
+
+        {bankPayouts && (
+          <div className="card p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-xl font-bold">Conta bancária (Stripe)</h2>
+              {user.stripePayoutsReady ? (
+                <span className="badge bg-ok/15 text-green-300">Conectada</span>
+              ) : user.stripeConnected ? (
+                <span className="badge bg-warn/15 text-amber-300">Cadastro incompleto</span>
+              ) : (
+                <span className="badge bg-panel-2 text-muted">Não conectada</span>
+              )}
+            </div>
+            <p className="mt-2 text-sm text-muted">
+              Para sacar direto na sua conta bancária fora do Brasil. O cadastro é feito na página segura da Stripe, nós não vemos os dados do seu banco.
+            </p>
+            {!user.stripePayoutsReady && (
+              <button className="btn btn-ghost mt-4" disabled={busy} onClick={connectBank}>
+                {user.stripeConnected ? "Continuar cadastro na Stripe" : "Conectar conta bancária"}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <Suspense>
+      <ProfileContent />
+    </Suspense>
   );
 }

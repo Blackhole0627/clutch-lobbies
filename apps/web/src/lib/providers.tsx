@@ -155,12 +155,17 @@ export function Providers({ children }: { children: ReactNode }) {
     const onPrize = (d: { prizeUsd: string; rank: number }) =>
       toast({ title: "Prêmio creditado!", body: `${d.rank}º lugar: ${formatUsd(d.prizeUsd)} na sua carteira.`, href: "/carteira", tone: "ok" });
     const onDeposit = () => toast({ title: "Depósito confirmado", body: "O saldo já está na sua carteira.", href: "/carteira", tone: "ok" });
+    const onWithdrawalPaid = () => toast({ title: "Saque pago!", body: "O dinheiro foi enviado para a sua conta.", href: "/carteira", tone: "ok" });
+    const onWithdrawalFailed = (d: { reason?: string }) =>
+      toast({ title: "Saque não concluído", body: `${d.reason ?? "O pagamento falhou"}. O valor voltou para a sua carteira.`, href: "/carteira", tone: "warn" });
     s.on("wallet:update", onWallet);
     s.on("checkin:start", onCheckin);
     s.on("waitlist:available", onWaitlist);
     s.on("room:credentials", onCreds);
     s.on("prize:paid", onPrize);
     s.on("deposit:approved", onDeposit);
+    s.on("withdrawal:paid", onWithdrawalPaid);
+    s.on("withdrawal:failed", onWithdrawalFailed);
     return () => {
       s.off("wallet:update", onWallet);
       s.off("checkin:start", onCheckin);
@@ -168,6 +173,8 @@ export function Providers({ children }: { children: ReactNode }) {
       s.off("room:credentials", onCreds);
       s.off("prize:paid", onPrize);
       s.off("deposit:approved", onDeposit);
+      s.off("withdrawal:paid", onWithdrawalPaid);
+      s.off("withdrawal:failed", onWithdrawalFailed);
     };
   }, [user?.id, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 

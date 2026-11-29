@@ -7,6 +7,10 @@ export const DEFAULT_SETTINGS = {
   rakeDefaultPct: 15,
   minDepositUsd: 10,
   minWithdrawalUsd: 10,
+  /** true = withdrawals up to autoWithdrawalMaxUsd are paid automatically by the provider */
+  autoWithdrawals: true,
+  /** larger withdrawals wait for the admin (anti-fraud) */
+  autoWithdrawalMaxUsd: 200,
   subscriptionPriceUsd: 9.99,
   subscriptionDays: 30,
   /** true = an active subscription replaces the entry fee */

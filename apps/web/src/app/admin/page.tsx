@@ -122,9 +122,14 @@ function Rooms() {
   useEffect(() => {
     load();
     const s = getSocket();
-    s.on("tournament:update", load);
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const onUpdate = () => {
+      if (!t) t = setTimeout(() => ((t = null), load()), 1500);
+    };
+    s.on("lobby:update", onUpdate);
     return () => {
-      s.off("tournament:update", load);
+      s.off("lobby:update", onUpdate);
+      if (t) clearTimeout(t);
     };
   }, [load]);
 
@@ -449,6 +454,14 @@ function TemplateForm({ value, onClose, onSaved }: { value: Template; onClose: (
 
 // ------------------------------------------------------------------ withdrawals
 
+const STAGE_LABEL: Record<string, string> = {
+  REVIEW: "Aguardando aprovação",
+  QUEUED: "Na fila de pagamento",
+  SENDING: "Enviando",
+  SENT: "Enviado, aguardando confirmação",
+  ERROR: "Erro no pagamento automático",
+};
+
 function Withdrawals() {
   const [list, setList] = useState<any[]>([]);
   const [status, setStatus] = useState("PENDING");
@@ -487,12 +500,28 @@ function Withdrawals() {
                 <td className="font-semibold">{formatUsd(Math.abs(Number(w.amountUsd)))}</td>
                 <td>
                   <span className="text-xs text-muted">{w.meta?.method}</span> {w.meta?.destination}
+                  {w.status === "PENDING" && (
+                    <div className="mt-1 text-xs">
+                      <span className={w.meta?.stage === "ERROR" ? "text-red-300" : "text-amber-300"}>{STAGE_LABEL[w.meta?.stage ?? "REVIEW"] ?? w.meta?.stage}</span>
+                      {w.meta?.stage === "ERROR" && w.meta?.error && <div className="max-w-xs text-red-300/80">{w.meta.error}</div>}
+                    </div>
+                  )}
                 </td>
                 <td className="whitespace-nowrap">
-                  {w.status === "PENDING" && (
+                  {w.status === "PENDING" && ["QUEUED", "SENDING", "SENT"].includes(w.meta?.stage) && <span className="text-xs text-muted">Processando no provedor...</span>}
+                  {w.status === "PENDING" && !["QUEUED", "SENDING", "SENT"].includes(w.meta?.stage) && (
                     <>
                       <button
                         className="btn btn-primary mr-2 py-1"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (confirm("Enviar o pagamento automaticamente pelo provedor (PIX / PayPal / Stripe)?") && (await run(() => api(`/admin/withdrawals/${w.id}/pay`, { method: "POST" }), "Pagamento enviado ao provedor"))) load();
+                        }}
+                      >
+                        Pagar automático
+                      </button>
+                      <button
+                        className="btn btn-ghost mr-2 py-1"
                         disabled={busy}
                         onClick={async () => {
                           const reference = prompt("Pague o jogador e informe o ID/comprovante do pagamento:");
@@ -645,6 +674,8 @@ const SETTING_LABELS: Record<string, string> = {
   rakeDefaultPct: "Rake padrão (%)",
   minDepositUsd: "Depósito mínimo (USD)",
   minWithdrawalUsd: "Saque mínimo (USD)",
+  autoWithdrawals: "Saque automático ligado",
+  autoWithdrawalMaxUsd: "Saque automático até (USD), acima disso o admin aprova",
   subscriptionPriceUsd: "Preço da assinatura mensal (USD)",
   subscriptionDays: "Dias da assinatura",
   subscriptionCoversEntry: "Assinatura cobre a inscrição",
